@@ -7,10 +7,14 @@ import {
   CheckCircle2,
   FileUp,
   FolderUp,
+  Megaphone,
+  Pin,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { fetchNotes } from '../api/notesApi';
+import { fetchAnnouncements } from '../api/announcementsApi';
 import Avatar from '../components/ui/Avatar';
 import Badge from '../components/ui/Badge';
 import Card, { CardContent, CardHeader } from '../components/ui/Card';
@@ -23,12 +27,18 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'hod' || user?.role === 'super_admin';
   const [notes, setNotes] = useState([]);
+  const [announcements, setAnnouncements] = useState([]);
   const [loadingNotes, setLoadingNotes] = useState(true);
 
   useEffect(() => {
-    fetchNotes()
-      .then(setNotes)
-      .catch(() => setNotes([]))
+    Promise.all([
+      fetchNotes().catch(() => []),
+      fetchAnnouncements({ scope: 'feed' }).catch(() => []),
+    ])
+      .then(([notesList, annList]) => {
+        setNotes(notesList);
+        setAnnouncements(annList);
+      })
       .finally(() => setLoadingNotes(false));
   }, []);
 
@@ -178,6 +188,74 @@ export default function DashboardPage() {
                   <p className="mt-1 text-xs text-secondary">
                     {note.subject} · Sem {note.semester} · {note.department?.code}
                   </p>
+                </Link>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Pinned & Important Announcements */}
+      <Card>
+        <CardHeader
+          accent
+          title="Latest Announcements"
+          subtitle="Pinned and important notices for your department"
+          action={
+            <Link
+              to="/announcements"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#4F46E5] hover:underline dark:text-[#22D3EE]"
+            >
+              Open Announcements
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          }
+        />
+        <CardContent>
+          {loadingNotes ? (
+            <Skeleton className="h-24 w-full rounded-2xl" />
+          ) : announcements.length === 0 ? (
+            <p className="py-4 text-center text-sm text-secondary">
+              No active announcements at the moment.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {announcements.slice(0, 3).map((item) => (
+                <Link
+                  key={item.id}
+                  to="/announcements"
+                  className={`flex flex-col gap-2 rounded-2xl border border-subtle p-4 transition hover:bg-raised sm:flex-row sm:items-center sm:justify-between ${
+                    !item.isRead ? 'border-l-4 border-l-[#22D3EE] bg-raised/35' : 'bg-page/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {item.pinned && (
+                        <Badge variant="brand">
+                          <Pin className="h-3 w-3" />
+                          Pinned
+                        </Badge>
+                      )}
+                      {item.priority === 'important' && (
+                        <Badge variant="warning">
+                          <Sparkles className="h-3 w-3" />
+                          Important
+                        </Badge>
+                      )}
+                      {!item.isRead && <Badge variant="info">Unread</Badge>}
+                      <Badge variant="neutral">
+                        <Megaphone className="h-3 w-3" />
+                        {item.isGlobal ? 'All Depts' : item.department?.code}
+                      </Badge>
+                    </div>
+                    <h3 className="mt-1.5 truncate font-display text-sm font-bold text-primary">
+                      {item.title}
+                    </h3>
+                    <p className="mt-0.5 line-clamp-1 text-xs text-secondary">{item.message}</p>
+                  </div>
+                  <span className="shrink-0 text-xs text-secondary">
+                    {new Date(item.publishedAt || item.createdAt).toLocaleDateString()}
+                  </span>
                 </Link>
               ))}
             </div>

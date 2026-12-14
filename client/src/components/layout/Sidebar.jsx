@@ -4,15 +4,18 @@ import {
   BookOpen,
   FileUp,
   LayoutDashboard,
+  Megaphone,
   ShieldCheck,
   UserCircle2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useAnnouncementNotifications } from '../../context/AnnouncementContext';
 import Avatar from '../ui/Avatar';
 
 export default function Sidebar({ mobileOpen, onClose }) {
   const { user } = useAuth();
+  const { unreadCount } = useAnnouncementNotifications();
   const isAdmin = user?.role === 'hod' || user?.role === 'super_admin';
 
   useEffect(() => {
@@ -28,6 +31,7 @@ export default function Sidebar({ mobileOpen, onClose }) {
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/browse', label: 'Browse Notes', icon: BookOpen },
     { to: '/upload', label: 'Upload Note', icon: FileUp },
+    { to: '/announcements', label: 'Announcements', icon: Megaphone, badge: unreadCount },
     { to: '/profile', label: 'Profile & Password', icon: UserCircle2 },
     ...(isAdmin ? [{ to: '/admin', label: 'Admin Panel', icon: ShieldCheck }] : []),
   ];
@@ -76,7 +80,12 @@ export default function Sidebar({ mobileOpen, onClose }) {
               }
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
+              <span className="flex-1">{item.label}</span>
+              {item.badge > 0 && (
+                <span className="rounded-full bg-[#22D3EE] px-2 py-0.5 text-[10px] font-bold text-[#0B1020]">
+                  {item.badge}
+                </span>
+              )}
             </NavLink>
           );
         })}

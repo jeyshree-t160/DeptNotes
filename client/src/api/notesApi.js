@@ -12,9 +12,17 @@ export async function fetchNotes(params = {}) {
   return data.notes;
 }
 
+export async function searchNotes(params = {}) {
+  const { data } = await api.get('/notes/search', { params });
+  return data.notes;
+}
+
 export async function fetchNoteById(id) {
   const { data } = await api.get(`/notes/${id}`);
-  return data.note;
+  return {
+    ...data.note,
+    watermarkEnabled: Boolean(data.watermarkEnabled),
+  };
 }
 
 export async function fetchNotePreviewBlob(id) {
@@ -36,4 +44,19 @@ export async function downloadNoteFile(id, fallbackName = 'document') {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+}
+
+export async function fetchNoteComments(noteId) {
+  const { data } = await api.get(`/notes/${noteId}/comments`);
+  return data.comments;
+}
+
+export async function createNoteComment(noteId, content) {
+  const { data } = await api.post(`/notes/${noteId}/comments`, { content });
+  return data.comment;
+}
+
+export async function deleteNoteComment(noteId, commentId) {
+  const { data } = await api.delete(`/notes/${noteId}/comments/${commentId}`);
+  return data;
 }

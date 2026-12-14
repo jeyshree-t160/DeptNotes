@@ -86,9 +86,20 @@ const noteSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    formerOwner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
     ownerDisplayName: {
       type: String,
       default: '',
+    },
+    transferredToDepartment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Department',
+      default: null,
     },
     currentFile: {
       type: fileMetadataSchema,
@@ -141,7 +152,7 @@ noteSchema.methods.toSafeResponse = function toSafeResponse(currentUserId = null
           department: this.owner.department,
         }
       : {
-          id: this.owner || null,
+          id: null,
           name: this.ownerDisplayName || 'Deleted User',
         };
 

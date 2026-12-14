@@ -42,10 +42,15 @@ const updateDepartmentSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+const updateSettingsSchema = z.object({
+  watermarkEnabled: z.boolean(),
+});
+
 module.exports = {
   userIdParamSchema,
   listUsersQuerySchema,
   updateUserStatusSchema,
   createDepartmentSchema,
   updateDepartmentSchema,
+  updateSettingsSchema,
 };

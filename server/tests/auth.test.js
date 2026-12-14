@@ -80,7 +80,7 @@ describe('Phase A: Auth, Lockout, Refresh Rotation, CSRF & RBAC', () => {
       .set('X-CSRF-Token', csrfToken)
       .send({
         name: 'Student One',
-        email: 's1@college.edu',
+        registerNumber: '2403123456780099',
         password: 'weak',
         role: 'student',
         departmentId: String(cseDept._id),
@@ -96,7 +96,7 @@ describe('Phase A: Auth, Lockout, Refresh Rotation, CSRF & RBAC', () => {
       .set('X-CSRF-Token', sCsrf)
       .send({
         name: 'Student CSE',
-        email: 'stu.cse@college.edu',
+        registerNumber: '2403123456780001',
         password: STRONG_PASS,
         role: 'student',
         departmentId: String(cseDept._id),
@@ -108,14 +108,14 @@ describe('Phase A: Auth, Lockout, Refresh Rotation, CSRF & RBAC', () => {
     const pendingLogin = await studentAgent
       .post('/api/auth/login')
       .set('X-CSRF-Token', sCsrf)
-      .send({ email: 'stu.cse@college.edu', password: STRONG_PASS });
+      .send({ registerNumber: '2403123456780001', password: STRONG_PASS });
     expect(pendingLogin.status).toBe(403);
 
     // Create an ECE pending student
     const eceHash = await bcrypt.hash(STRONG_PASS, 4);
     const eceStudent = await User.create({
       name: 'Student ECE',
-      email: 'stu.ece@college.edu',
+      registerNumber: '2403123456780002',
       passwordHash: eceHash,
       role: 'student',
       department: eceDept._id,
@@ -141,7 +141,7 @@ describe('Phase A: Auth, Lockout, Refresh Rotation, CSRF & RBAC', () => {
     expect(crossDeptRes.status).toBe(404);
 
     // CSE HOD approves CSE student
-    const cseUser = await User.findOne({ email: 'stu.cse@college.edu' });
+    const cseUser = await User.findOne({ registerNumber: '2403123456780001' });
     const approveRes = await hodAgent
       .patch(`/api/admin/users/${cseUser._id}/status`)
       .set('X-CSRF-Token', hodCsrfAfter)
@@ -153,7 +153,7 @@ describe('Phase A: Auth, Lockout, Refresh Rotation, CSRF & RBAC', () => {
     const activeLogin = await studentAgent
       .post('/api/auth/login')
       .set('X-CSRF-Token', sCsrf)
-      .send({ email: 'stu.cse@college.edu', password: STRONG_PASS });
+      .send({ registerNumber: '2403123456780001', password: STRONG_PASS });
     expect(activeLogin.status).toBe(200);
     expect(activeLogin.headers['set-cookie'].join(';')).toContain('HttpOnly');
   });

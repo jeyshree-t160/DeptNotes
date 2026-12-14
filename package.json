@@ -1,0 +1,13 @@
+{
+  "name": "deptnotes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DeptNotes secure inter-department academic notes platform",
+  "scripts": {
+    "build": "npm install --prefix server && npm install --prefix client && npm run build --prefix client",
+    "start": "npm start --prefix server",
+    "seed": "npm run seed --prefix server",
+    "migrate:students": "npm run migrate:students --prefix server",
+    "test": "npm test --prefix server"
+  }
+}

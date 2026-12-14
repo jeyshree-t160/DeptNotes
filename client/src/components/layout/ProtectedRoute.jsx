@@ -7,7 +7,7 @@ export default function ProtectedRoute({ roles }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center bg-page">
         <LoadingSpinner label="Verifying session..." />
       </div>
     );

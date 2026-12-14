@@ -14,6 +14,13 @@ const DEFAULT_DEPARTMENTS = [
 async function seed() {
   await connectDB(env.mongoUri);
 
+  const indexes = await User.collection.indexes().catch(() => []);
+  const emailIdx = indexes.find((idx) => idx.name === 'email_1');
+  if (emailIdx && !emailIdx.sparse) {
+    await User.collection.dropIndex('email_1');
+  }
+  await User.syncIndexes();
+
   for (const dept of DEFAULT_DEPARTMENTS) {
     await Department.updateOne(
       { code: dept.code },

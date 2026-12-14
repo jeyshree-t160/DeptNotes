@@ -7,8 +7,20 @@ import {
   FileText,
   Flag,
   Layers,
+  MessageSquare,
+  Send,
+  ShieldCheck,
+  Trash2,
 } from 'lucide-react';
-import { downloadNoteFile, fetchNoteById, fetchNotePreviewBlob } from '../api/notesApi';
+import {
+  createNoteComment,
+  deleteNoteComment,
+  downloadNoteFile,
+  fetchNoteById,
+  fetchNoteComments,
+  fetchNotePreviewBlob,
+} from '../api/notesApi';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import FileTypeTile from '../components/notes/FileTypeTile';
 import VisibilityBadge from '../components/notes/VisibilityBadge';
@@ -23,10 +35,14 @@ import { Skeleton } from '../components/ui/Skeleton';
 
 export default function NoteDetailPage() {
   const { id } = useParams();
+  const { user } = useAuth();
   const toast = useToast();
 
   const [note, setNote] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [comments, setComments] = useState([]);
+  const [commentText, setCommentText] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
   const [loading, setLoading] = useState(true);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -47,6 +63,12 @@ export default function NoteDetailPage() {
         const data = await fetchNoteById(id);
         if (!active) return;
         setNote(data);
+
+        fetchNoteComments(id)
+          .then((list) => {
+            if (active) setComments(list);
+          })
+          .catch(() => {});
 
         if (data.file.canPreviewInBrowser) {
           setPreviewLoading(true);
@@ -101,6 +123,33 @@ export default function NoteDetailPage() {
       'Content reporting will be connected to the Admin moderation queue in Phase E.',
       'Report preview'
     );
+  };
+
+  const handleAddComment = async (e) => {
+    e.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed) return;
+    setPostingComment(true);
+    try {
+      const created = await createNoteComment(note.id, trimmed);
+      setComments((prev) => [created, ...prev]);
+      setCommentText('');
+      toast.success('Comment posted.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to post comment.');
+    } finally {
+      setPostingComment(false);
+    }
+  };
+
+  const handleDeleteComment = async (commentId) => {
+    try {
+      await deleteNoteComment(note.id, commentId);
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      toast.success('Comment removed.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Unable to delete comment.');
+    }
   };
 
   if (loading) {
@@ -289,6 +338,87 @@ export default function NoteDetailPage() {
                   Report
                 </Button>
               </div>
+
+              {note.watermarkEnabled && note.file.extension === '.pdf' && (
+                <p className="flex items-center gap-1.5 rounded-xl border border-[#22D3EE]/25 bg-[#22D3EE]/10 px-3 py-2 text-xs text-[#0891B2] dark:text-[#22D3EE]">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  PDF downloads are stamped with your name and department watermark.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader
+              accent
+              title={`Comments (${comments.length})`}
+              subtitle="Questions & study notes from authorized readers"
+              action={<MessageSquare className="h-4 w-4 text-[#22D3EE]" />}
+            />
+            <CardContent className="space-y-4">
+              <form onSubmit={handleAddComment} className="space-y-2.5">
+                <Textarea
+                  id="note-comment-input"
+                  label="Add a comment"
+                  rows={2}
+                  maxLength={1000}
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="Ask a question or share a quick clarification..."
+                />
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm" loading={postingComment} disabled={!commentText.trim()}>
+                    <Send className="h-3.5 w-3.5" />
+                    Post Comment
+                  </Button>
+                </div>
+              </form>
+
+              {comments.length === 0 ? (
+                <p className="py-3 text-center text-xs text-secondary">
+                  No comments yet. Start the discussion above.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {comments.map((c) => {
+                    const canDelete =
+                      c.isOwner ||
+                      note.isOwner ||
+                      user?.role === 'super_admin' ||
+                      (user?.role === 'hod' && user?.department?.code === note.department?.code);
+                    return (
+                      <li
+                        key={c.id}
+                        className="rounded-xl border border-subtle bg-page/50 p-3.5 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Avatar name={c.author?.name || 'User'} size="sm" />
+                            <div>
+                              <p className="font-semibold text-primary">{c.author?.name}</p>
+                              <p className="text-[11px] text-secondary">
+                                {c.author?.department?.code || 'DEPT'} ·{' '}
+                                {new Date(c.createdAt).toLocaleDateString()}
+                              </p>
+                            </div>
+                          </div>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteComment(c.id)}
+                              aria-label="Delete comment"
+                              className="rounded-lg p-1 text-secondary hover:bg-raised hover:text-[#EF4444]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-2 whitespace-pre-line text-sm text-primary">{c.content}</p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </CardContent>
           </Card>
         </div>

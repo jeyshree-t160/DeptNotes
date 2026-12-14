@@ -48,6 +48,21 @@ const noteIdParamSchema = z.object({
   id: objectIdSchema,
 });
 
+const commentParamSchema = z.object({
+  id: objectIdSchema,
+  commentId: objectIdSchema,
+});
+
+const listNotesQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  departmentId: objectIdSchema.optional(),
+  subject: z.string().trim().max(100).optional(),
+  semester: z.coerce.number().int().min(1).max(8).optional(),
+  extension: z
+    .enum(['all', 'pdf', 'ppt', 'doc', '.pdf', '.ppt', '.pptx', '.doc', '.docx'])
+    .optional(),
+});
+
 const createNoteSchema = z
   .object({
     title: z.string().trim().min(3, 'Title must be at least 3 characters').max(150),
@@ -67,7 +82,14 @@ const createNoteSchema = z
     }
   );
 
+const createCommentSchema = z.object({
+  content: z.string().trim().min(1, 'Comment cannot be empty').max(1000, 'Comment max length is 1000 characters'),
+});
+
 module.exports = {
   noteIdParamSchema,
+  commentParamSchema,
+  listNotesQuerySchema,
   createNoteSchema,
+  createCommentSchema,
 };

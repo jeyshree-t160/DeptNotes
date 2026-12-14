@@ -59,7 +59,9 @@ export default function ProfilePage() {
             <Avatar name={user.name} size="lg" />
             <div>
               <h2 className="font-display text-xl font-bold text-primary">{user.name}</h2>
-              <p className="text-sm text-secondary">{user.email}</p>
+              <p className="text-sm text-secondary font-mono">
+                {user.registerNumber || user.email}
+              </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <Badge
                   className="border-0 text-white"
@@ -67,6 +69,7 @@ export default function ProfilePage() {
                 >
                   {user.department?.code}
                 </Badge>
+                {user.batch && <Badge variant="info">Batch {user.batch}</Badge>}
                 <Badge variant="neutral" className="capitalize">
                   {user.role.replace('_', ' ')}
                 </Badge>
@@ -92,7 +95,7 @@ export default function ProfilePage() {
               </dt>
               <dd className="mt-1 flex items-center gap-1.5 text-sm font-medium text-primary">
                 <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
-                Email &amp; session metadata hidden
+                Register number &amp; personal details masked in public lists
               </dd>
             </div>
           </dl>
@@ -126,7 +129,7 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => setShowCurrent((prev) => !prev)}
                   aria-label={showCurrent ? 'Hide current password' : 'Show current password'}
-                  className="rounded-lg p-1 text-secondary hover:text-primary"
+                  className="rounded-lg p-1 text-[#64748B] transition hover:text-[#0F172A] dark:text-[#AAB4CC] dark:hover:text-[#F1F5F9]"
                 >
                   {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -148,7 +151,7 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => setShowNew((prev) => !prev)}
                   aria-label={showNew ? 'Hide new password' : 'Show new password'}
-                  className="rounded-lg p-1 text-secondary hover:text-primary"
+                  className="rounded-lg p-1 text-[#64748B] transition hover:text-[#0F172A] dark:text-[#AAB4CC] dark:hover:text-[#F1F5F9]"
                 >
                   {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>

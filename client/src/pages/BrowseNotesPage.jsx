@@ -132,17 +132,14 @@ export default function BrowseNotesPage() {
               <label htmlFor="notes-search" className="sr-only">
                 Search notes
               </label>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
-                <Input
-                  id="notes-search"
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search title, subject, or tags..."
-                  className="pl-10"
-                />
-              </div>
+              <Input
+                id="notes-search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search title, subject, or tags..."
+                leftSlot={<Search className="h-4 w-4" />}
+              />
             </div>
 
             <Select

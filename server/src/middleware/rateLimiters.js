@@ -32,8 +32,18 @@ const uploadLimiter = rateLimit({
   message: { error: 'Upload rate limit reached. Please try again later.' },
 });
 
+const rosterLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: shouldSkip,
+  message: { error: 'Too many roster requests. Please try again later.' },
+});
+
 module.exports = {
   globalLimiter,
   authLimiter,
   uploadLimiter,
+  rosterLimiter,
 };

@@ -1,16 +1,40 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Check, Search, ShieldAlert, Users } from 'lucide-react';
+import {
+  Building2,
+  Check,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
+  GraduationCap,
+  Plus,
+  Search,
+  Settings,
+  ShieldAlert,
+  Trash2,
+  UploadCloud,
+  Users,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { fetchAdminUsers, updateAdminUserStatus } from '../api/adminApi';
+import {
+  createRosterEntry,
+  deleteRosterEntry,
+  fetchAdminSettings,
+  fetchAdminUsers,
+  fetchRoster,
+  importRosterCsv,
+  updateAdminSettings,
+  updateAdminUserStatus,
+} from '../api/adminApi';
 import { createDepartment, fetchDepartments, updateDepartment } from '../api/departmentsApi';
 import AlertBanner from '../components/ui/AlertBanner';
+import StudentLifecycleSection from '../components/admin/StudentLifecycleSection';
 import Avatar from '../components/ui/Avatar';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Card, { CardContent, CardHeader } from '../components/ui/Card';
 import EmptyState from '../components/ui/EmptyState';
-import { Input } from '../components/ui/Input';
+import { Input, Select, Textarea } from '../components/ui/Input';
 import { TableSkeleton } from '../components/ui/Skeleton';
 
 const STATUS_BADGE = {
@@ -28,12 +52,33 @@ export default function AdminPanelPage() {
   const [statusFilter, setStatusFilter] = useState('pending');
   const [userSearch, setUserSearch] = useState('');
   const [users, setUsers] = useState([]);
+  const [revealedIds, setRevealedIds] = useState({});
+
   const [departments, setDepartments] = useState([]);
+  const [rosterEntries, setRosterEntries] = useState([]);
+  const [rosterSearch, setRosterSearch] = useState('');
+  const [rosterForm, setRosterForm] = useState({
+    registerNumber: '',
+    name: '',
+    departmentId: '',
+    batch: String(new Date().getFullYear()),
+  });
+  const [csvFile, setCsvFile] = useState(null);
+  const [csvText, setCsvText] = useState('');
+  const [importSummary, setImportSummary] = useState(null);
+  const [savingRoster, setSavingRoster] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [newDept, setNewDept] = useState({ code: '', name: '', accentColor: '#6366F1' });
   const [creatingDept, setCreatingDept] = useState(false);
+  const [settings, setSettings] = useState({ watermarkEnabled: false, envDefaultWatermarkEnabled: false });
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const toggleReveal = (id) => {
+    setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -53,10 +98,52 @@ export default function AdminPanelPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await fetchDepartments(true);
+      const data = await fetchDepartments(isSuperAdmin);
       setDepartments(data);
+      if (data.length > 0) {
+        setRosterForm((prev) => ({
+          ...prev,
+          departmentId: prev.departmentId || user?.department?.id || data[0]._id,
+        }));
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load departments.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isSuperAdmin, user?.department?.id]);
+
+  const loadRoster = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [entries, depts] = await Promise.all([
+        fetchRoster(),
+        fetchDepartments().catch(() => []),
+      ]);
+      setRosterEntries(entries);
+      setDepartments(depts);
+      if (depts.length > 0) {
+        setRosterForm((prev) => ({
+          ...prev,
+          departmentId: prev.departmentId || user?.department?.id || depts[0]._id,
+        }));
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to load student roster.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.department?.id]);
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await fetchAdminSettings();
+      setSettings(data);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to load settings.');
     } finally {
       setLoading(false);
     }
@@ -65,10 +152,14 @@ export default function AdminPanelPage() {
   useEffect(() => {
     if (activeTab === 'users') {
       loadUsers();
+    } else if (activeTab === 'roster') {
+      loadRoster();
     } else if (activeTab === 'departments' && isSuperAdmin) {
       loadDepartments();
+    } else if (activeTab === 'settings') {
+      loadSettings();
     }
-  }, [activeTab, isSuperAdmin, loadUsers, loadDepartments]);
+  }, [activeTab, isSuperAdmin, loadUsers, loadRoster, loadDepartments, loadSettings]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -76,10 +167,24 @@ export default function AdminPanelPage() {
     return users.filter(
       (u) =>
         u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.registerNumberMasked || '').toLowerCase().includes(q) ||
         (u.department?.code || '').toLowerCase().includes(q)
     );
   }, [users, userSearch]);
+
+  const filteredRoster = useMemo(() => {
+    const q = rosterSearch.trim().toLowerCase();
+    if (!q) return rosterEntries;
+    return rosterEntries.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        (r.registerNumberMasked || '').toLowerCase().includes(q) ||
+        (r.registerNumber || '').includes(q) ||
+        (r.department?.code || '').toLowerCase().includes(q) ||
+        String(r.batch).includes(q)
+    );
+  }, [rosterEntries, rosterSearch]);
 
   const handleUserAction = async (targetId, payload) => {
     setError('');
@@ -91,6 +196,69 @@ export default function AdminPanelPage() {
       const msg = err.response?.data?.error || 'Action failed.';
       setError(msg);
       toast.error(msg);
+    }
+  };
+
+  const handleAddRoster = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (!/^\d{16}$/.test(rosterForm.registerNumber)) {
+      setError('Register number must be exactly 16 numeric digits.');
+      return;
+    }
+    setSavingRoster(true);
+    try {
+      await createRosterEntry({
+        registerNumber: rosterForm.registerNumber,
+        name: rosterForm.name,
+        departmentId: isSuperAdmin ? rosterForm.departmentId : undefined,
+        batch: Number(rosterForm.batch),
+      });
+      setRosterForm((prev) => ({ ...prev, registerNumber: '', name: '' }));
+      toast.success('Student added to department roster.');
+      await loadRoster();
+    } catch (err) {
+      const msg = err.response?.data?.details?.[0]?.message || err.response?.data?.error || 'Failed to add roster entry.';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingRoster(false);
+    }
+  };
+
+  const handleImportCsv = async (e) => {
+    e.preventDefault();
+    setError('');
+    setImportSummary(null);
+    if (!csvFile && !csvText.trim()) {
+      setError('Upload a .csv file or paste CSV rows first.');
+      return;
+    }
+    setSavingRoster(true);
+    try {
+      const summary = await importRosterCsv({ file: csvFile, csvText });
+      setImportSummary(summary);
+      setCsvFile(null);
+      setCsvText('');
+      toast.success(`Imported ${summary.importedCount} roster entry(ies).`);
+      await loadRoster();
+    } catch (err) {
+      const msg = err.response?.data?.error || 'CSV import failed.';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingRoster(false);
+    }
+  };
+
+  const handleDeleteRoster = async (entryId) => {
+    setError('');
+    try {
+      await deleteRosterEntry(entryId);
+      toast.success('Roster entry removed.');
+      await loadRoster();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to remove roster entry.');
     }
   };
 
@@ -125,6 +293,22 @@ export default function AdminPanelPage() {
     }
   };
 
+  const handleToggleWatermark = async () => {
+    setError('');
+    setSavingSettings(true);
+    try {
+      const updated = await updateAdminSettings({ watermarkEnabled: !settings.watermarkEnabled });
+      setSettings(updated);
+      toast.success(`PDF watermarking ${updated.watermarkEnabled ? 'enabled' : 'disabled'}.`);
+    } catch (err) {
+      const msg = err.response?.data?.error || 'Failed to update settings.';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -134,18 +318,32 @@ export default function AdminPanelPage() {
           </h1>
           <p className="mt-1 text-sm text-secondary">
             {isSuperAdmin
-              ? 'Global user approvals, suspensions, and department settings'
+              ? 'Global user approvals, student roster, and department settings'
               : `Department administration scoped to ${user.department?.code}`}
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant={activeTab === 'users' ? 'primary' : 'secondary'}
             onClick={() => setActiveTab('users')}
           >
             <Users className="h-4 w-4" />
             Users &amp; Approvals
+          </Button>
+          <Button
+            variant={activeTab === 'roster' ? 'primary' : 'secondary'}
+            onClick={() => setActiveTab('roster')}
+          >
+            <GraduationCap className="h-4 w-4" />
+            Student Roster
+          </Button>
+          <Button
+            variant={activeTab === 'lifecycle' ? 'primary' : 'secondary'}
+            onClick={() => setActiveTab('lifecycle')}
+          >
+            <Users className="h-4 w-4" />
+            Student Lifecycle
           </Button>
           {isSuperAdmin && (
             <Button
@@ -156,6 +354,13 @@ export default function AdminPanelPage() {
               Departments
             </Button>
           )}
+          <Button
+            variant={activeTab === 'settings' ? 'primary' : 'secondary'}
+            onClick={() => setActiveTab('settings')}
+          >
+            <Settings className="h-4 w-4" />
+            Settings
+          </Button>
         </div>
       </div>
 
@@ -182,16 +387,16 @@ export default function AdminPanelPage() {
                 ))}
               </div>
 
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
+              <div className="w-full sm:w-64">
                 <Input
                   id="admin-user-search"
-                  aria-label="Filter users by name, email, or department"
+                  aria-label="Filter users by name, identifier, or department"
                   type="search"
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
                   placeholder="Search user or dept..."
-                  className="py-2 pl-9 text-xs"
+                  leftSlot={<Search className="h-4 w-4" />}
+                  className="py-2 text-xs"
                 />
               </div>
             </CardContent>
@@ -221,6 +426,12 @@ export default function AdminPanelPage() {
                   <tbody className="divide-y divide-subtle">
                     {filteredUsers.map((u) => {
                       const isSelf = u._id === user.id;
+                      const revealed = Boolean(revealedIds[u._id]);
+                      const identifier = u.registerNumberMasked
+                        ? revealed && u.registerNumber
+                          ? u.registerNumber
+                          : u.registerNumberMasked
+                        : u.email;
                       return (
                         <tr
                           key={u._id}
@@ -230,8 +441,27 @@ export default function AdminPanelPage() {
                             <div className="flex items-center gap-3">
                               <Avatar name={u.name} size="sm" />
                               <div>
-                                <div className="font-semibold text-primary">{u.name}</div>
-                                <div className="text-xs text-secondary">{u.email}</div>
+                                <div className="font-semibold text-primary">
+                                  {u.name}
+                                  {u.batch ? (
+                                    <span className="ml-2 text-xs font-normal text-secondary">
+                                      (Batch {u.batch})
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="flex items-center gap-1.5 font-mono text-xs text-secondary">
+                                  <span>{identifier}</span>
+                                  {u.registerNumber && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleReveal(u._id)}
+                                      aria-label={revealed ? 'Mask register number' : 'Reveal register number'}
+                                      className="rounded p-0.5 text-secondary hover:text-primary"
+                                    >
+                                      {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </td>
@@ -249,7 +479,7 @@ export default function AdminPanelPage() {
                                 aria-label={`Role for ${u.name}`}
                                 value={u.role}
                                 onChange={(e) => handleUserAction(u._id, { role: e.target.value })}
-                                className="rounded-lg border border-subtle bg-page px-2.5 py-1 text-xs font-medium text-primary"
+                                className="dept-field rounded-lg border border-fieldborder bg-field px-2.5 py-1 text-xs font-medium text-fieldtext focus:border-[#22D3EE] focus:outline-none focus:ring-2 focus:ring-[#22D3EE]/30"
                               >
                                 <option value="student">student</option>
                                 <option value="faculty">faculty</option>
@@ -302,6 +532,267 @@ export default function AdminPanelPage() {
           )}
         </div>
       )}
+
+      {activeTab === 'roster' && (
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* Manual Add */}
+            <Card>
+              <CardHeader
+                accent
+                title="Add Student to Roster"
+                subtitle="Pre-enrolled register numbers auto-activate on student sign-up"
+              />
+              <CardContent>
+                <form onSubmit={handleAddRoster} className="space-y-4">
+                  <Input
+                    id="roster-reg"
+                    label="16-Digit Register Number"
+                    required
+                    inputMode="numeric"
+                    maxLength={16}
+                    value={rosterForm.registerNumber}
+                    onChange={(e) =>
+                      setRosterForm({
+                        ...rosterForm,
+                        registerNumber: e.target.value.replace(/\D/g, '').slice(0, 16),
+                      })
+                    }
+                    placeholder="2403123456782053"
+                    helperText={`${rosterForm.registerNumber.length}/16 digits`}
+                  />
+
+                  <Input
+                    id="roster-name"
+                    label="Student Full Name"
+                    required
+                    minLength={2}
+                    value={rosterForm.name}
+                    onChange={(e) => setRosterForm({ ...rosterForm, name: e.target.value })}
+                    placeholder="Priya Nair"
+                  />
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {isSuperAdmin ? (
+                      <Select
+                        id="roster-dept"
+                        label="Department"
+                        value={rosterForm.departmentId}
+                        onChange={(e) => setRosterForm({ ...rosterForm, departmentId: e.target.value })}
+                      >
+                        {departments.map((d) => (
+                          <option key={d._id} value={d._id}>
+                            {d.code} — {d.name}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : (
+                      <Input
+                        id="roster-dept-locked"
+                        label="Department"
+                        disabled
+                        value={`${user.department?.code} — ${user.department?.name}`}
+                      />
+                    )}
+
+                    <Input
+                      id="roster-batch"
+                      label="Batch (Admission Year)"
+                      type="number"
+                      required
+                      min={1990}
+                      max={2100}
+                      value={rosterForm.batch}
+                      onChange={(e) => setRosterForm({ ...rosterForm, batch: e.target.value })}
+                    />
+                  </div>
+
+                  <Button type="submit" loading={savingRoster} className="w-full">
+                    <Plus className="h-4 w-4" />
+                    Add Roster Entry
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            {/* CSV Import */}
+            <Card>
+              <CardHeader
+                accent
+                title="Import Student Roster CSV"
+                subtitle="Columns: registerNumber,name,department,batch"
+                action={<FileSpreadsheet className="h-5 w-5 text-[#22D3EE]" />}
+              />
+              <CardContent>
+                <form onSubmit={handleImportCsv} className="space-y-4">
+                  <div className="rounded-xl border border-subtle bg-page/60 p-3 text-xs text-secondary">
+                    <p className="font-semibold text-primary">CSV Format Example:</p>
+                    <pre className="mt-1 overflow-x-auto font-mono text-[11px]">
+{`registerNumber,name,department,batch
+2403123456782053,Priya Nair,${user.department?.code || 'CSE'},2024`}
+                    </pre>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="roster-csv-file"
+                      className="mb-1.5 block text-sm font-medium text-primary"
+                    >
+                      Upload .csv File (optional)
+                    </label>
+                    <input
+                      id="roster-csv-file"
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
+                      className="block w-full rounded-xl border border-subtle bg-page/70 px-3 py-2 text-xs text-primary file:mr-3 file:rounded-lg file:border-0 file:bg-raised file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary"
+                    />
+                  </div>
+
+                  <Textarea
+                    id="roster-csv-text"
+                    label="Or Paste CSV Rows"
+                    rows={3}
+                    value={csvText}
+                    onChange={(e) => setCsvText(e.target.value)}
+                    placeholder={`2403123456782053,Priya Nair,${user.department?.code || 'CSE'},2024`}
+                  />
+
+                  <Button type="submit" loading={savingRoster} className="w-full">
+                    <UploadCloud className="h-4 w-4" />
+                    Import CSV
+                  </Button>
+
+                  {importSummary && (
+                    <div className="rounded-xl border border-[#22C55E]/35 bg-[#22C55E]/10 p-3 text-xs text-primary">
+                      <p className="font-semibold">
+                        Imported: {importSummary.importedCount} · Duplicates skipped: {importSummary.duplicateCount} · Errors: {importSummary.errorCount}
+                      </p>
+                      {importSummary.errors?.length > 0 && (
+                        <ul className="mt-1.5 list-disc pl-4 text-[#EF4444]">
+                          {importSummary.errors.slice(0, 5).map((errItem, idx) => (
+                            <li key={idx}>
+                              Row {errItem.row}: {errItem.reason}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </form>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Roster Table */}
+          <Card>
+            <CardHeader
+              title={`Roster Entries (${filteredRoster.length})`}
+              subtitle="Register numbers are masked by default; authorized admins can reveal per row"
+              action={
+                <div className="w-full sm:w-64">
+                  <Input
+                    id="roster-search"
+                    aria-label="Search roster"
+                    type="search"
+                    value={rosterSearch}
+                    onChange={(e) => setRosterSearch(e.target.value)}
+                    placeholder="Search name, batch, dept..."
+                    leftSlot={<Search className="h-4 w-4" />}
+                    className="py-1.5 text-xs"
+                  />
+                </div>
+              }
+            />
+            {loading ? (
+              <div className="p-4">
+                <TableSkeleton rows={4} />
+              </div>
+            ) : filteredRoster.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  icon={GraduationCap}
+                  title="No roster entries yet"
+                  description="Add students manually or import a CSV so they auto-activate when registering."
+                />
+              </div>
+            ) : (
+              <div className="max-h-[460px] overflow-auto">
+                <table className="min-w-full divide-y divide-subtle text-sm">
+                  <thead className="sticky top-0 z-10 border-b border-subtle bg-surface/95 text-left text-xs font-semibold uppercase tracking-wider text-secondary backdrop-blur">
+                    <tr>
+                      <th className="px-5 py-3">Student</th>
+                      <th className="px-5 py-3">Register No.</th>
+                      <th className="px-5 py-3">Department</th>
+                      <th className="px-5 py-3">Batch</th>
+                      <th className="px-5 py-3">Account</th>
+                      <th className="px-5 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-subtle">
+                    {filteredRoster.map((entry) => {
+                      const revealed = Boolean(revealedIds[`roster-${entry.id}`]);
+                      return (
+                        <tr
+                          key={entry.id}
+                          className="odd:bg-surface even:bg-raised/35 transition hover:bg-raised/70"
+                        >
+                          <td className="px-5 py-3 font-semibold text-primary">{entry.name}</td>
+                          <td className="px-5 py-3 font-mono text-xs text-secondary">
+                            <div className="inline-flex items-center gap-1.5">
+                              <span>
+                                {revealed && entry.registerNumber
+                                  ? entry.registerNumber
+                                  : entry.registerNumberMasked}
+                              </span>
+                              {entry.registerNumber && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleReveal(`roster-${entry.id}`)}
+                                  aria-label={revealed ? 'Mask register number' : 'Reveal register number'}
+                                  className="rounded p-0.5 hover:text-primary"
+                                >
+                                  {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-5 py-3">
+                            <Badge
+                              className="border-0 text-white"
+                              style={{ backgroundColor: entry.department?.accentColor || '#6366F1' }}
+                            >
+                              {entry.department?.code}
+                            </Badge>
+                          </td>
+                          <td className="px-5 py-3 text-secondary">{entry.batch}</td>
+                          <td className="px-5 py-3">
+                            <Badge variant={entry.claimed ? 'success' : 'neutral'}>
+                              {entry.claimed ? 'Registered' : 'Not registered'}
+                            </Badge>
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRoster(entry.id)}
+                              aria-label={`Remove ${entry.name} from roster`}
+                              className="rounded-lg p-1.5 text-secondary hover:bg-raised hover:text-[#EF4444]"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'lifecycle' && <StudentLifecycleSection />}
 
       {activeTab === 'departments' && isSuperAdmin && (
         <div className="grid gap-6 lg:grid-cols-3">
@@ -384,6 +875,50 @@ export default function AdminPanelPage() {
             )}
           </div>
         </div>
+      )}
+
+      {activeTab === 'settings' && (
+        <Card>
+          <CardHeader
+            accent
+            title="Document Security Settings"
+            subtitle="Configure PDF download watermarking (overrides .env default)"
+          />
+          <CardContent className="space-y-4">
+            {loading ? (
+              <TableSkeleton rows={2} />
+            ) : (
+              <div className="flex flex-col gap-4 rounded-2xl border border-subtle bg-page/50 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="font-display text-base font-semibold text-primary">
+                      PDF Download Watermarking
+                    </h3>
+                    <Badge variant={settings.watermarkEnabled ? 'success' : 'neutral'}>
+                      {settings.watermarkEnabled ? 'Enabled' : 'Disabled'}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-secondary">
+                    When enabled, downloaded PDF files are stamped with the downloader&apos;s name, department code, and date.
+                    (.env default: <span className="font-mono">{String(settings.envDefaultWatermarkEnabled)}</span>)
+                  </p>
+                </div>
+
+                {isSuperAdmin ? (
+                  <Button
+                    variant={settings.watermarkEnabled ? 'secondary' : 'primary'}
+                    loading={savingSettings}
+                    onClick={handleToggleWatermark}
+                  >
+                    {settings.watermarkEnabled ? 'Disable Watermark' : 'Enable Watermark'}
+                  </Button>
+                ) : (
+                  <Badge variant="neutral">Managed by Super Admin</Badge>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
     </div>
   );

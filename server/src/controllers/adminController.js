@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const { revokeAllUserSessions } = require('../services/tokenService');
+const { getSystemSettings, setWatermarkEnabled } = require('../services/settingsService');
 const { logAudit } = require('../services/auditService');
 
 async function listUsers(req, res, next) {
@@ -20,12 +21,13 @@ async function listUsers(req, res, next) {
     }
 
     const users = await User.find(filter)
-      .select('name email role department status createdAt updatedAt')
+      .select('name email registerNumber batch role department status createdAt updatedAt')
       .populate('department', 'code name accentColor')
-      .sort({ createdAt: -1 })
-      .lean();
+      .sort({ createdAt: -1 });
 
-    return res.json({ users });
+    return res.json({
+      users: users.map((u) => u.toAdminListItem(req.user)),
+    });
   } catch (err) {
     return next(err);
   }
@@ -74,8 +76,11 @@ async function updateUserStatus(req, res, next) {
     if (req.body.status) {
       target.status = req.body.status;
       if (req.body.status === 'active') {
+        target.lifecycleStatus = 'active';
         target.failedLoginAttempts = 0;
         target.lockUntil = null;
+      } else if (req.body.status === 'suspended') {
+        target.lifecycleStatus = 'suspended';
       }
     }
 
@@ -113,7 +118,35 @@ async function updateUserStatus(req, res, next) {
       });
     }
 
-    return res.json({ user: target.toSelfProfile() });
+    return res.json({ user: target.toAdminListItem(req.user) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getSettings(_req, res, next) {
+  try {
+    const settings = await getSystemSettings();
+    return res.json({ settings });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateSettings(req, res, next) {
+  try {
+    const watermarkEnabled = await setWatermarkEnabled(req.body.watermarkEnabled, req.user._id);
+    await logAudit({
+      action: 'settings_updated',
+      actor: req.user._id,
+      targetType: 'SystemSetting',
+      targetId: 'watermarkEnabled',
+      department: req.user.department?._id || req.user.department,
+      req,
+      metadata: { watermarkEnabled },
+    });
+    const settings = await getSystemSettings();
+    return res.json({ settings });
   } catch (err) {
     return next(err);
   }
@@ -122,4 +155,6 @@ async function updateUserStatus(req, res, next) {
 module.exports = {
   listUsers,
   updateUserStatus,
+  getSettings,
+  updateSettings,
 };

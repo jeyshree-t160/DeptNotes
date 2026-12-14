@@ -1,6 +1,7 @@
 const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const Department = require('../models/Department');
+const StudentRoster = require('../models/StudentRoster');
 const { issueCsrfCookie } = require('../middleware/csrf');
 const {
   issueSessionTokens,
@@ -10,6 +11,7 @@ const {
   clearAuthCookies,
 } = require('../services/tokenService');
 const { logAudit } = require('../services/auditService');
+const { maskRegisterNumber } = require('../utils/registerNumber');
 
 const BCRYPT_COST = 12;
 const MAX_FAILED_LOGINS = 5;
@@ -22,8 +24,96 @@ async function getCsrfToken(_req, res) {
 
 async function register(req, res, next) {
   try {
-    const { name, email, password, role, departmentId } = req.body;
+    const { role, name, email, registerNumber, departmentId, batch, password } = req.body;
 
+    if (role === 'student') {
+      const existingReg = await User.findOne({ registerNumber });
+      if (existingReg) {
+        return res.status(409).json({ error: 'An account with this register number already exists' });
+      }
+
+      const rosterMatch = await StudentRoster.findOne({ registerNumber }).populate(
+        'department',
+        'code name accentColor isActive'
+      );
+
+      let finalName = name;
+      let finalDeptId = departmentId;
+      let finalBatch = batch || null;
+      let finalStatus = 'pending';
+      let rosterId = null;
+
+      if (rosterMatch && rosterMatch.department?.isActive) {
+        finalName = rosterMatch.name;
+        finalDeptId = rosterMatch.department._id;
+        finalBatch = rosterMatch.batch;
+        finalStatus = 'active';
+        rosterId = rosterMatch._id;
+      } else {
+        if (!finalName || !finalDeptId) {
+          return res.status(400).json({
+            error: 'Full name and department are required when register number is not in the department roster',
+          });
+        }
+        const department = await Department.findOne({ _id: finalDeptId, isActive: true });
+        if (!department) {
+          return res.status(400).json({ error: 'Selected department does not exist or is inactive' });
+        }
+      }
+
+      const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
+
+      const user = await User.create({
+        name: finalName,
+        registerNumber,
+        batch: finalBatch,
+        expectedGraduationYear: finalBatch ? finalBatch + 4 : null,
+        currentSemester: 1,
+        rosterEntry: rosterId,
+        passwordHash,
+        role: 'student',
+        department: finalDeptId,
+        status: finalStatus,
+        lifecycleStatus: 'active',
+      });
+
+      if (rosterMatch && !rosterMatch.claimedBy) {
+        rosterMatch.claimedBy = user._id;
+        await rosterMatch.save();
+      }
+
+      await logAudit({
+        action: 'register',
+        actor: user._id,
+        targetType: 'User',
+        targetId: user._id,
+        department: finalDeptId,
+        req,
+        metadata: {
+          role: 'student',
+          rosterMatched: Boolean(rosterId),
+          registerNumberMasked: maskRegisterNumber(registerNumber),
+        },
+      });
+
+      const message =
+        finalStatus === 'active'
+          ? 'Account verified via department roster and activated. You can now sign in.'
+          : 'Registration submitted. Your account is pending administrator approval.';
+
+      return res.status(201).json({
+        message,
+        user: {
+          id: user._id,
+          name: user.name,
+          registerNumberMasked: maskRegisterNumber(registerNumber),
+          role: user.role,
+          status: user.status,
+        },
+      });
+    }
+
+    // Faculty registration (email + password)
     const department = await Department.findOne({ _id: departmentId, isActive: true });
     if (!department) {
       return res.status(400).json({ error: 'Selected department does not exist or is inactive' });
@@ -71,19 +161,24 @@ async function register(req, res, next) {
 
 async function login(req, res, next) {
   try {
-    const { email, password } = req.body;
-    const user = await User.findOne({ email })
+    const { email, registerNumber, password } = req.body;
+    const query = registerNumber ? { registerNumber } : { email };
+
+    const user = await User.findOne(query)
       .select('+passwordHash')
       .populate('department', 'code name accentColor isActive');
 
-    if (!user || user.isDeleted) {
+    if (!user || user.isDeleted || user.isPermanentlyPurged) {
       await logAudit({
         action: 'login_failed',
         targetType: 'User',
         req,
-        metadata: { reason: 'unknown_account' },
+        metadata: {
+          method: registerNumber ? 'registerNumber' : 'email',
+          reason: 'unknown_account',
+        },
       });
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     if (user.isLocked()) {
@@ -125,14 +220,22 @@ async function login(req, res, next) {
         });
       }
       await user.save();
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    if (user.lifecycleStatus === 'graduated') {
+      return res.status(403).json({ error: 'Your student account has graduated and access is deactivated' });
+    }
+
+    if (user.lifecycleStatus === 'removed') {
+      return res.status(403).json({ error: 'Your student account has been removed' });
     }
 
     if (user.status === 'pending') {
       return res.status(403).json({ error: 'Your account is pending admin approval' });
     }
 
-    if (user.status === 'suspended') {
+    if (user.status === 'suspended' || user.lifecycleStatus === 'suspended') {
       return res.status(403).json({ error: 'Your account has been suspended' });
     }
 
@@ -150,6 +253,7 @@ async function login(req, res, next) {
       targetId: user._id,
       department: user.department?._id || user.department,
       req,
+      metadata: { method: registerNumber ? 'registerNumber' : 'email' },
     });
 
     return res.json({ user: user.toSelfProfile() });

@@ -14,7 +14,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const applyDepartmentAccent = useCallback((currentUser) => {
-    const color = currentUser?.department?.accentColor || '#2563EB';
+    const color = currentUser?.department?.accentColor || '#6366F1';
     document.documentElement.style.setProperty('--dept-accent', color);
   }, []);
 

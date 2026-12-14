@@ -3,12 +3,17 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light;
   --bg-page: #F4F6FB;
   --bg-surface: #FFFFFF;
   --bg-raised: #EEF2FF;
-  --border-subtle: rgba(15, 23, 42, 0.1);
+  --border-subtle: rgba(15, 23, 42, 0.12);
   --text-primary: #0F172A;
   --text-secondary: #475569;
+  --field-bg: #FFFFFF;
+  --field-border: #CBD5E1;
+  --field-text: #0F172A;
+  --field-placeholder: #94A3B8;
   --accent-from: #6366F1;
   --accent-to: #8B5CF6;
   --accent-cyan: #22D3EE;
@@ -17,12 +22,17 @@
 }
 
 html.dark {
+  color-scheme: dark;
   --bg-page: #0B1020;
   --bg-surface: #121A33;
   --bg-raised: #1A2447;
   --border-subtle: rgba(255, 255, 255, 0.08);
   --text-primary: #F1F5F9;
   --text-secondary: #AAB4CC;
+  --field-bg: #121A33;
+  --field-border: rgba(255, 255, 255, 0.12);
+  --field-text: #F1F5F9;
+  --field-placeholder: #7C87A6;
   --shadow-card: 0 12px 32px -8px rgba(2, 6, 23, 0.65), 0 2px 8px -2px rgba(2, 6, 23, 0.45);
 }
 
@@ -41,6 +51,40 @@ html.dark {
     outline: 2px solid var(--accent-cyan);
     outline-offset: 2px;
   }
+}
+
+/* Shared form field tokens & Chrome autofill override (scoped to .dept-field) */
+.dept-field {
+  background-color: var(--field-bg);
+  border-color: var(--field-border);
+  color: var(--field-text);
+  caret-color: var(--field-text);
+}
+
+.dept-field::placeholder {
+  color: var(--field-placeholder);
+  opacity: 1;
+}
+
+.dept-field option {
+  background-color: var(--field-bg);
+  color: var(--field-text);
+}
+
+.dept-field:-webkit-autofill,
+.dept-field:-webkit-autofill:hover,
+.dept-field:-webkit-autofill:focus,
+.dept-field:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--field-text) !important;
+  caret-color: var(--field-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--field-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--field-bg) inset !important;
+  border-color: var(--field-border);
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+.dept-field:-webkit-autofill:focus {
+  border-color: var(--accent-cyan);
 }
 
 @media (prefers-reduced-motion: reduce) {

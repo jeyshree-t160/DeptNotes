@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
@@ -12,18 +14,26 @@ const authRoutes = require('./routes/authRoutes');
 const departmentRoutes = require('./routes/departmentRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const noteRoutes = require('./routes/noteRoutes');
+const announcementRoutes = require('./routes/announcementRoutes');
 
 const app = express();
 
+// Behind Render's TLS-terminating reverse proxy
 app.set('trust proxy', 1);
 
 app.use(
   helmet({
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginResourcePolicy: { policy: 'same-origin' },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        objectSrc: ["'none'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'"],
+        frameSrc: ["'self'", 'blob:'],
+        objectSrc: ["'self'", 'blob:'],
         frameAncestors: ["'self'"],
       },
     },
@@ -32,7 +42,14 @@ app.use(
 
 app.use(
   cors({
-    origin: env.clientOrigin,
+    origin(origin, callback) {
+      if (!origin || env.allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      const err = new Error('Origin not allowed by CORS');
+      err.statusCode = 403;
+      return callback(err);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
@@ -54,6 +71,28 @@ app.use('/api/auth', authRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notes', noteRoutes);
+app.use('/api/announcements', announcementRoutes);
+
+// Never expose private uploads or let unknown /api routes fall through to index.html
+app.use('/api', notFoundHandler);
+app.use('/uploads', notFoundHandler);
+
+if (env.isProd) {
+  const clientDistDir = path.resolve(__dirname, '../../client/dist');
+  const indexHtmlPath = path.join(clientDistDir, 'index.html');
+
+  if (fs.existsSync(indexHtmlPath)) {
+    app.use(express.static(clientDistDir, { index: false }));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+        return notFoundHandler(req, res);
+      }
+      return res.sendFile(indexHtmlPath, (err) => {
+        if (err) next(err);
+      });
+    });
+  }
+}
 
 app.use(notFoundHandler);
 app.use(errorHandler);

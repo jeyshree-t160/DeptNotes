@@ -1,6 +1,11 @@
 const AuditLog = require('../models/AuditLog');
+const { maskRegisterNumber } = require('../utils/registerNumber');
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|cookie|authorization|jwt|hash/i;
+
+function maskInlineRegisterNumbers(text) {
+  return text.replace(/\b\d{16}\b/g, (match) => maskRegisterNumber(match));
+}
 
 function sanitizeMetadata(input, depth = 0) {
   if (depth > 3 || input === null || input === undefined) {
@@ -13,6 +18,10 @@ function sanitizeMetadata(input, depth = 0) {
     const out = {};
     for (const [key, value] of Object.entries(input)) {
       if (SENSITIVE_KEY_PATTERN.test(key)) continue;
+      if (/registerNumber/i.test(key) && typeof value === 'string') {
+        out[key] = maskRegisterNumber(value);
+        continue;
+      }
       const cleaned = sanitizeMetadata(value, depth + 1);
       if (cleaned !== undefined) {
         out[key] = cleaned;
@@ -21,7 +30,7 @@ function sanitizeMetadata(input, depth = 0) {
     return out;
   }
   if (typeof input === 'string') {
-    return input.slice(0, 300);
+    return maskInlineRegisterNumbers(input).slice(0, 300);
   }
   if (typeof input === 'number' || typeof input === 'boolean') {
     return input;

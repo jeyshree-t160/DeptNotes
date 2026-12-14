@@ -1,5 +1,6 @@
 const fs = require('fs');
 const Note = require('../models/Note');
+const Comment = require('../models/Comment');
 const Department = require('../models/Department');
 const { validateUploadedFile } = require('../services/fileSecurityService');
 const { scanFileForViruses } = require('../services/virusScanService');
@@ -10,7 +11,13 @@ const {
   resolveSafeNotePath,
   safeUnlink,
 } = require('../services/storageService');
-const { canViewNote, buildVisibleNotesFilter } = require('../services/permissionService');
+const {
+  canViewNote,
+  canDeleteComment,
+  buildSearchNotesFilter,
+} = require('../services/permissionService');
+const { isWatermarkEnabled } = require('../services/settingsService');
+const { watermarkPdfBuffer } = require('../services/watermarkService');
 const { logAudit } = require('../services/auditService');
 
 function buildContentDisposition(dispositionType, originalName) {
@@ -42,16 +49,9 @@ async function createNote(req, res, next) {
       verifiedAllowedDepts = found.map((d) => d._id);
     }
 
-    // 1. Validate extension + magic bytes + OOXML/SVG + size
     const fileMeta = await validateUploadedFile(tempPath, req.file.originalname);
-
-    // 2. Optional ClamAV malware scan hook
     await scanFileForViruses(tempPath);
-
-    // 3. Heuristic check for image-heavy documents
     const heuristic = await analyzeImageHeavyContent(tempPath, fileMeta.extension);
-
-    // 4. Move to private non-public UUID storage
     const stored = await moveToPrivateStorage(tempPath, fileMeta.extension);
     const sanitizedOriginalName = sanitizeOriginalFilename(req.file.originalname);
 
@@ -123,7 +123,7 @@ async function createNote(req, res, next) {
 
 async function listNotes(req, res, next) {
   try {
-    const filter = buildVisibleNotesFilter(req.user);
+    const filter = buildSearchNotesFilter(req.user, req.query);
     const notes = await Note.find(filter)
       .populate('department', 'code name accentColor')
       .populate('allowedDepartments', 'code name accentColor')
@@ -168,7 +168,11 @@ async function getNoteById(req, res, next) {
       metadata: { mode: 'metadata' },
     });
 
-    return res.json({ note: note.toSafeResponse(req.user._id) });
+    const watermarkEnabled = await isWatermarkEnabled();
+    return res.json({
+      note: note.toSafeResponse(req.user._id),
+      watermarkEnabled,
+    });
   } catch (err) {
     return next(err);
   }
@@ -229,6 +233,22 @@ async function downloadNote(req, res, next) {
       return res.status(404).json({ error: 'Note file not found' });
     }
 
+    const shouldWatermark =
+      note.currentFile.extension === '.pdf' && (await isWatermarkEnabled());
+
+    let watermarkedBuffer = null;
+    if (shouldWatermark) {
+      try {
+        const rawBuffer = await fs.promises.readFile(filePath);
+        watermarkedBuffer = await watermarkPdfBuffer(rawBuffer, {
+          downloaderName: req.user.name,
+          departmentCode: req.user.department?.code || 'DEPT',
+        });
+      } catch {
+        watermarkedBuffer = null;
+      }
+    }
+
     await Note.updateOne({ _id: note._id }, { $inc: { downloadCount: 1 } });
 
     await logAudit({
@@ -241,6 +261,7 @@ async function downloadNote(req, res, next) {
       metadata: {
         extension: note.currentFile.extension,
         version: note.currentVersion,
+        watermarked: Boolean(watermarkedBuffer),
       },
     });
 
@@ -252,9 +273,113 @@ async function downloadNote(req, res, next) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');
 
+    if (watermarkedBuffer) {
+      res.setHeader('X-DeptNotes-Watermarked', 'true');
+      res.setHeader('Content-Length', watermarkedBuffer.length);
+      return res.send(watermarkedBuffer);
+    }
+
     const stream = fs.createReadStream(filePath);
     stream.on('error', next);
     return stream.pipe(res);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function listComments(req, res, next) {
+  try {
+    const note = await Note.findById(req.params.id);
+    if (!note || !canViewNote(note, req.user)) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+
+    const comments = await Comment.find({ note: note._id, isDeleted: false })
+      .populate({
+        path: 'author',
+        select: 'name department isDeleted',
+        populate: { path: 'department', select: 'code name' },
+      })
+      .sort({ createdAt: -1 })
+      .limit(100);
+
+    return res.json({
+      comments: comments.map((c) => c.toSafeResponse(req.user._id)),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function createComment(req, res, next) {
+  try {
+    const note = await Note.findById(req.params.id);
+    if (!note || !canViewNote(note, req.user)) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+
+    const comment = await Comment.create({
+      note: note._id,
+      author: req.user._id,
+      content: req.body.content,
+    });
+
+    await comment.populate({
+      path: 'author',
+      select: 'name department isDeleted',
+      populate: { path: 'department', select: 'code name' },
+    });
+
+    await logAudit({
+      action: 'comment_added',
+      actor: req.user._id,
+      targetType: 'Note',
+      targetId: note._id,
+      department: req.user.department._id,
+      req,
+      metadata: { commentId: String(comment._id) },
+    });
+
+    return res.status(201).json({ comment: comment.toSafeResponse(req.user._id) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function deleteComment(req, res, next) {
+  try {
+    const note = await Note.findById(req.params.id);
+    if (!note || !canViewNote(note, req.user)) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+
+    const comment = await Comment.findOne({
+      _id: req.params.commentId,
+      note: note._id,
+      isDeleted: false,
+    });
+    if (!comment) {
+      return res.status(404).json({ error: 'Comment not found' });
+    }
+
+    if (!canDeleteComment(comment, note, req.user)) {
+      return res.status(403).json({ error: 'Insufficient permissions to delete this comment' });
+    }
+
+    comment.isDeleted = true;
+    await comment.save();
+
+    await logAudit({
+      action: 'comment_deleted',
+      actor: req.user._id,
+      targetType: 'Note',
+      targetId: note._id,
+      department: req.user.department._id,
+      req,
+      metadata: { commentId: String(comment._id) },
+    });
+
+    return res.json({ message: 'Comment deleted' });
   } catch (err) {
     return next(err);
   }
@@ -266,4 +391,7 @@ module.exports = {
   getNoteById,
   previewNote,
   downloadNote,
+  listComments,
+  createComment,
+  deleteComment,
 };

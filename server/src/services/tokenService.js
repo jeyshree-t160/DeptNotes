@@ -134,7 +134,7 @@ async function rotateRefreshToken(rawRefreshToken, req, res) {
   }
 
   const user = await User.findById(payload.sub).populate('department', 'code name accentColor isActive');
-  if (!user || user.isDeleted || user.status !== 'active') {
+  if (!user || !user.isAccountActive()) {
     await RefreshSession.updateMany(
       { user: session.user, revokedAt: null },
       { $set: { revokedAt: new Date() } }
