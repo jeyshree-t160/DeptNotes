@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0B1020" />
+  <title>DeptNotes - Offline</title>
+  <style>
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+           background:#0B1020; color:#F1F5F9; font-family:Inter,system-ui,Arial,sans-serif; text-align:center; padding:24px; }
+    .card { max-width:360px; background:#121A33; border:1px solid rgba(255,255,255,.08);
+            border-radius:16px; padding:32px 24px; }
+    h1 { margin:0 0 8px; font-size:22px; }
+    p { margin:0 0 20px; color:#AAB4CC; line-height:1.5; }
+    button { background:linear-gradient(135deg,#6366F1,#8B5CF6); color:#fff; border:0;
+             border-radius:10px; padding:12px 22px; font-size:15px; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>You are offline</h1>
+    <p>DeptNotes needs an internet connection to load your notes securely. Check your connection and try again.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>
